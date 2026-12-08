@@ -209,7 +209,8 @@ def resample_energy_balance(df: pd.DataFrame, period: Period) -> pd.DataFrame:
     aggregated = (
         frame.groupby("period_start", as_index=False)
         .agg(
-            spent_kcal=("spent_kcal", "sum"),
+            # min_count keeps weeks with only consumed data as NaN spent (not 0).
+            spent_kcal=("spent_kcal", lambda series: series.sum(min_count=1)),
             consumed_kcal=("consumed_kcal", "sum"),
         )
         .rename(columns={"period_start": "date"})

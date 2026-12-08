@@ -15,7 +15,7 @@ from app.charts.energy_balance_chart import EnergyBalanceChart
 from app.charts.macro_calorie_chart import MacroCalorieChart
 from app.charts.metric_trend_chart import MetricTrendChart
 from app.config import (
-    GARMIN_SOURCE,
+    GARMIN_SOURCE_LABEL,
     MIN_DAILY_CALORIES,
     MIN_VALID_LOGGED_DAYS,
     POLAR_SOURCE,
@@ -113,46 +113,31 @@ class NutritionView:
             year_options = available_years(energy_balance_df)
             selected_years = self._selected_years(year_options)
 
+        plot_df = pd.DataFrame()
+        macro_plot_df = pd.DataFrame()
+        body_mass_plot_df = self._load_body_mass_plot(selected_years, period)
+        if available_metrics:
+            if selected_metrics:
+                daily_metrics = self._repository.load_daily_metrics_aligned(
+                    selected_metrics,
+                    sources=selected_sources or None,
+                )
+                plot_df = mask_low_coverage_periods(
+                    resample_period(filter_by_years(daily_metrics, selected_years), period),
+                    valid_day_counts,
+                    value_columns=["value"],
+                )
+
+            macro_plot_df = resample_breakdown(breakdown_filtered, period)
+
+        balance_plot_df = pd.DataFrame()
         if has_energy_balance:
             balance_plot_df = resample_energy_balance(
                 filter_by_years(energy_balance_df, selected_years),
                 period,
             )
-            if not balance_plot_df.empty:
-                balance_subtitle = (
-                    f"{period_label} totals. Spent calories use {POLAR_SOURCE} when both "
-                    f"{POLAR_SOURCE} and {GARMIN_SOURCE} report the same day. "
-                    "Consumed calories use the same meal-log sources and day filter as "
-                    f"Calories and macros. The subplot shows consumed minus spent. {logged_day_note}"
-                )
-                with chart_panel("Calories spent vs consumed", subtitle=balance_subtitle):
-                    render_chart(
-                        self._energy_balance_chart_builder.build(balance_plot_df, period=period)
-                    )
 
-        if not available_metrics:
-            return
-
-        plot_df = pd.DataFrame()
-        if selected_metrics:
-            daily_metrics = self._repository.load_daily_metrics_aligned(
-                selected_metrics,
-                sources=selected_sources or None,
-            )
-            plot_df = mask_low_coverage_periods(
-                resample_period(filter_by_years(daily_metrics, selected_years), period),
-                valid_day_counts,
-                value_columns=["value"],
-            )
-
-        macro_plot_df = resample_breakdown(breakdown_filtered, period)
-        body_mass_plot_df = mask_low_coverage_periods(
-            self._load_body_mass_plot(selected_years, period),
-            valid_day_counts,
-            value_columns=["value"],
-        )
-
-        if plot_df.empty and macro_plot_df.empty:
+        if plot_df.empty and macro_plot_df.empty and balance_plot_df.empty:
             return
 
         if not macro_plot_df.empty:
@@ -164,23 +149,46 @@ class NutritionView:
                 macro_subtitle += (
                     " Body mass uses manual weight when available, otherwise Zepp morning readings."
                 )
-            with chart_panel("Calories and macros", subtitle=macro_subtitle):
-                render_chart(
-                    self._macro_chart_builder.build(
-                        macro_plot_df,
-                        period=period,
-                        body_mass_df=body_mass_plot_df,
+            with chart_panel("Calories and macros", subtitle=macro_subtitle) as show:
+                if show:
+                    render_chart(
+                        self._macro_chart_builder.build(
+                            macro_plot_df,
+                            period=period,
+                            body_mass_df=body_mass_plot_df,
+                        )
                     )
-                )
 
         if not plot_df.empty:
             trends_subtitle = (
                 f"{period_label} averages per logged day. "
                 f"Calories exclude days below {MIN_DAILY_CALORIES:.0f} kcal. {logged_day_note}"
             )
-            with chart_panel("Nutrition trends", subtitle=trends_subtitle):
-                self._render_summary(plot_df, selected_metrics)
-                render_chart(self._chart_builder.build(plot_df, selected_metrics, period=period))
+            with chart_panel("Nutrition trends", subtitle=trends_subtitle) as show:
+                if show:
+                    self._render_summary(plot_df, selected_metrics)
+                    render_chart(self._chart_builder.build(plot_df, selected_metrics, period=period))
+
+        if not balance_plot_df.empty:
+            balance_subtitle = (
+                f"{period_label} totals. Spent calories are active + resting energy from "
+                f"{POLAR_SOURCE} or {GARMIN_SOURCE_LABEL} (Polar wins on overlap). "
+                f"When {GARMIN_SOURCE_LABEL} omits resting energy, Apple Health basal is used. "
+                "Consumed calories use the same meal-log sources and day filter as "
+                f"Calories and macros. The subplot shows consumed minus spent"
+            )
+            if not body_mass_plot_df.empty:
+                balance_subtitle += " with body mass on the right axis"
+            balance_subtitle += f". {logged_day_note}"
+            with chart_panel("Calories spent vs consumed", subtitle=balance_subtitle) as show:
+                if show:
+                    render_chart(
+                        self._energy_balance_chart_builder.build(
+                            balance_plot_df,
+                            period=period,
+                            body_mass_df=body_mass_plot_df,
+                        )
+                    )
 
     def _selected_sources(self, sources: list[str]) -> list[str]:
         if not sources:
@@ -261,10 +269,10 @@ class NutritionView:
             render_period_filter(key="nutrition_period")
 
     def _render_summary(self, df: pd.DataFrame, metrics: list[NutritionMetric]) -> None:
-        """Show the latest value for each selected metric."""
+        """Show the latest non-null value for each selected metric."""
         columns = st.columns(min(len(metrics), 4))
         for index, metric in enumerate(metrics):
-            metric_df = df[df["label"] == metric.label]
+            metric_df = df[df["label"] == metric.label].dropna(subset=["value"])
             if metric_df.empty:
                 continue
             latest = metric_df.iloc[-1]

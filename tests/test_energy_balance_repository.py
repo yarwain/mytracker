@@ -4,6 +4,7 @@ import pandas as pd
 
 from app.config import (
     ACTIVE_ENERGY_METRIC,
+    BASAL_ENERGY_RECORD_TYPE,
     CALORIES_CONSUMED_METRIC,
     FATSECRET_SOURCE,
     GARMIN_SOURCE,
@@ -20,6 +21,7 @@ def _insert_energy(
     start_date: datetime,
     source_name: str,
     value: float,
+    record_type: str = ACTIVE_ENERGY_METRIC.record_type,
 ) -> None:
     conn.execute(
         """
@@ -29,7 +31,7 @@ def _insert_energy(
         """,
         [
             1,
-            ACTIVE_ENERGY_METRIC.record_type,
+            record_type,
             source_name,
             start_date,
             start_date,
@@ -116,7 +118,7 @@ def test_energy_balance_repository_uses_selected_meal_log_sources(tmp_path) -> N
         )
 
     repository = EnergyBalanceRepository(database)
-    assert repository.load_daily_balance(sources=["FatSecret"]).empty
+    assert repository.load_daily_balance(sources=["fatsecret"]).empty
     balance = repository.load_daily_balance(sources=["Lifesum"])
     assert balance.iloc[0]["consumed_kcal"] == 1900.0
 
@@ -143,3 +145,36 @@ def test_energy_balance_repository_prefers_polar_on_same_day(tmp_path) -> None:
     row = balance.iloc[0]
     assert row["spent_kcal"] == 650.0
     assert row["spent_source"] == POLAR_SOURCE
+
+
+def test_energy_balance_repository_uses_connect_source_with_basal(tmp_path) -> None:
+    db_path = tmp_path / "health.duckdb"
+    database = Database(db_path)
+    with database.writable_connection() as conn:
+        init_schema(conn)
+        _insert_energy(
+            conn,
+            start_date=datetime(2025, 5, 5, 12, 0),
+            source_name=GARMIN_SOURCE,
+            value=500.0,
+        )
+        _insert_energy(
+            conn,
+            start_date=datetime(2025, 5, 5, 0, 0),
+            source_name="iPhone",
+            value=1200.0,
+            record_type=BASAL_ENERGY_RECORD_TYPE,
+        )
+        _insert_calories(
+            conn,
+            start_date=datetime(2025, 5, 5, 12, 0),
+            source_name=FATSECRET_SOURCE,
+            value=1800.0,
+        )
+
+    balance = EnergyBalanceRepository(database).load_daily_balance()
+    row = balance.iloc[0]
+    assert row["spent_kcal"] == 1700.0
+    assert row["spent_source"] == GARMIN_SOURCE
+    assert row["consumed_kcal"] == 1800.0
+    assert row["diff_kcal"] == 100.0

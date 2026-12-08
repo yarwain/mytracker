@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "duckdb>=1.0.0",
+    "fatsecret>=4.0.10",
     "openai>=3.34.0",
     "pandas>=2.0.0",
     "streamlit>=1.30.0",
@@ -20,6 +21,7 @@ dev = [
 [project.scripts]
 mytracker = "app.main:main"
 import-apple-health = "importers.apple_health:main"
+import-fatsecret = "importers.fatsecret:main"
 
 [build-system]
 requires = ["hatchling"]

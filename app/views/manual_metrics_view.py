@@ -121,9 +121,10 @@ class ManualMetricsView:
             f"US Army body fat uses {USER_HEIGHT_CM:.0f} cm height."
         )
 
-        with chart_panel("Body measurement trends", subtitle=subtitle):
-            self._render_summary(plot_df, chart_metrics)
-            self._render_chart(plot_df, chart_metrics, period=period)
+        with chart_panel("Body measurement trends", subtitle=subtitle) as show:
+            if show:
+                self._render_summary(plot_df, chart_metrics)
+                self._render_chart(plot_df, chart_metrics, period=period)
 
     def _render_entry_form(self) -> None:
         """Render a compact form for entering manual measurements."""
@@ -206,10 +207,10 @@ class ManualMetricsView:
         df: pd.DataFrame,
         metrics: list[ManualMetric | HealthMetric],
     ) -> None:
-        """Show the latest value for each selected measurement."""
+        """Show the latest non-null value for each selected measurement."""
         columns = st.columns(min(len(metrics), 4))
         for index, metric in enumerate(metrics):
-            metric_df = df[df["label"] == metric.label]
+            metric_df = df[df["label"] == metric.label].dropna(subset=["value"])
             if metric_df.empty:
                 continue
             latest = metric_df.iloc[-1]

@@ -84,28 +84,35 @@ class ActivityView:
                     f"{steps_label} average daily steps from {steps_source}. "
                     "Same-day conflicts prefer Polar, then Garmin."
                 ),
-            ):
-                render_chart(self._steps_chart.build(steps_plot, period=steps_period))
-                latest = steps_plot.iloc[-1]
-                st.metric("Latest average", f"{latest['value']:,.0f} steps")
+            ) as show:
+                if show:
+                    render_chart(self._steps_chart.build(steps_plot, period=steps_period))
+                    latest = steps_plot.iloc[-1]
+                    period_avg = steps_plot["value"].mean()
+                    latest_col, period_col = st.columns(2)
+                    latest_col.metric("Latest average", f"{latest['value']:,.0f} steps")
+                    period_col.metric("Period average", f"{period_avg:,.0f} steps")
 
         if not workouts_plot.empty:
-            workout_source = workouts_df.iloc[0]["source_name"]
+            workout_source = self._repository.describe_workout_sources(workouts_df)
             workout_label = "Monthly" if workout_period == "monthly" else "Weekly"
             measure_label = "count" if workout_measure == WORKOUT_MEASURE_COUNT else "minutes"
             with chart_panel(
                 "Workouts",
                 subtitle=(
-                    f"{workout_label} workout {measure_label} by activity from {workout_source}."
+                    f"{workout_label} workout {measure_label} by activity from {workout_source}. "
+                    "Polar and Garmin are combined; Polar wins when both log the same "
+                    "activity near the same start time."
                 ),
-            ):
-                render_chart(
-                    self._workout_chart.build(
-                        workouts_plot,
-                        period=workout_period,
-                        measure=workout_measure,
+            ) as show:
+                if show:
+                    render_chart(
+                        self._workout_chart.build(
+                            workouts_plot,
+                            period=workout_period,
+                            measure=workout_measure,
+                        )
                     )
-                )
 
         with st.expander("Table data"):
             frames: list[pd.DataFrame] = []

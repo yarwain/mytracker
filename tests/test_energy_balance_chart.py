@@ -49,6 +49,22 @@ def test_resample_energy_balance_skips_diff_without_consumed() -> None:
     assert pd.isna(weekly.iloc[0]["diff_kcal"])
 
 
+def test_resample_energy_balance_keeps_spent_nan_when_only_consumed() -> None:
+    frame = pd.DataFrame(
+        {
+            "date": [date(2025, 1, 6), date(2025, 1, 7), date(2025, 1, 8), date(2025, 1, 9)],
+            "spent_kcal": [pd.NA, pd.NA, pd.NA, pd.NA],
+            "consumed_kcal": [1800.0, 1700.0, 1600.0, 1500.0],
+        }
+    )
+
+    weekly = resample_energy_balance(frame, "weekly")
+    assert len(weekly) == 1
+    assert pd.isna(weekly.iloc[0]["spent_kcal"])
+    assert weekly.iloc[0]["consumed_kcal"] == 6600.0
+    assert pd.isna(weekly.iloc[0]["diff_kcal"])
+
+
 def test_resample_energy_balance_masks_consumed_with_few_logged_days() -> None:
     frame = pd.DataFrame(
         {
@@ -109,3 +125,29 @@ def test_energy_balance_chart_builds_diff_subplot() -> None:
     assert spec["resolve"]["scale"]["x"] == "shared"
     assert spec["vconcat"][0]["mark"]["type"] == "line"
     assert spec["vconcat"][1]["layer"][1]["mark"]["type"] == "line"
+
+
+def test_energy_balance_chart_overlays_body_mass_on_diff() -> None:
+    frame = pd.DataFrame(
+        {
+            "date": [date(2025, 1, 6), date(2025, 1, 13)],
+            "spent_kcal": [500.0, 700.0],
+            "consumed_kcal": [1800.0, 1600.0],
+            "diff_kcal": [1300.0, 900.0],
+        }
+    )
+    body_mass = pd.DataFrame(
+        {
+            "date": [date(2025, 1, 6), date(2025, 1, 13)],
+            "value": [58.0, 57.5],
+            "unit": ["kg", "kg"],
+        }
+    )
+
+    chart = EnergyBalanceChart().build(frame, body_mass_df=body_mass)
+    spec = chart.to_dict()
+
+    assert "vconcat" in spec
+    assert len(spec["vconcat"]) == 2
+    assert len(spec["vconcat"][1]["layer"]) == 4
+    assert spec["vconcat"][1]["resolve"]["scale"]["y"] == "independent"

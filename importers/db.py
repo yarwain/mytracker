@@ -22,9 +22,27 @@ NULLABLE_FLOAT_COLUMNS = {
     "apple_exercise_time_goal",
     "apple_stand_hours",
     "apple_stand_hours_goal",
+    "number_of_units",
+    "calories",
+    "carbohydrate",
+    "protein",
+    "fat",
+    "saturated_fat",
+    "polyunsaturated_fat",
+    "monounsaturated_fat",
+    "trans_fat",
+    "fiber",
+    "sugar",
+    "sodium",
+    "cholesterol",
+    "potassium",
+    "vitamin_a",
+    "vitamin_c",
+    "calcium",
+    "iron",
 }
 
-TIMESTAMP_COLUMNS = {"start_date", "end_date", "creation_date", "summary_date"}
+TIMESTAMP_COLUMNS = {"start_date", "end_date", "creation_date", "summary_date", "entry_date"}
 
 
 def connect(db_path: Path = DB_PATH) -> duckdb.DuckDBPyConnection:
@@ -42,6 +60,17 @@ def init_schema(
         "ALTER TABLE apple_health_records ADD COLUMN IF NOT EXISTS value_text VARCHAR"
     )
     conn.execute((models_dir / "manual_metrics.sql").read_text())
+    conn.execute((models_dir / "fatsecret.sql").read_text())
+    for column in (
+        "trans_fat",
+        "vitamin_a",
+        "vitamin_c",
+        "calcium",
+        "iron",
+    ):
+        conn.execute(
+            f"ALTER TABLE fatsecret_food_entries ADD COLUMN IF NOT EXISTS {column} DOUBLE"
+        )
     conn.execute("DROP INDEX IF EXISTS uq_apple_health_records")
     conn.execute(
         """
@@ -91,19 +120,25 @@ def _frame_from_rows(columns: list[str], rows: list[tuple]) -> pd.DataFrame:
     return frame
 
 
+_FLOAT_DEDUP_COLUMNS = frozenset({"value", "calories"})
+
+
 def _dedup_match(column: str) -> str:
     if column in TIMESTAMP_COLUMNS:
         return f"r.{column} IS NOT DISTINCT FROM b.{column}"
-    if column == "value":
-        return "coalesce(CAST(r.value AS VARCHAR), '') = coalesce(CAST(b.value AS VARCHAR), '')"
+    if column in _FLOAT_DEDUP_COLUMNS:
+        return (
+            f"coalesce(CAST(r.{column} AS VARCHAR), '') = "
+            f"coalesce(CAST(b.{column} AS VARCHAR), '')"
+        )
     return f"coalesce(r.{column}, '') = coalesce(b.{column}, '')"
 
 
 def _dedup_partition(column: str) -> str:
     if column in TIMESTAMP_COLUMNS:
         return column
-    if column == "value":
-        return "coalesce(CAST(value AS VARCHAR), '')"
+    if column in _FLOAT_DEDUP_COLUMNS:
+        return f"coalesce(CAST({column} AS VARCHAR), '')"
     return f"coalesce({column}, '')"
 
 

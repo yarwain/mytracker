@@ -72,6 +72,63 @@ Dietary data (carbohydrates, protein, fat, fibre, sodium, calories) is stored as
 
 Re-imports skip duplicate rows. Use `--replace` to wipe existing Apple Health data first.
 
+## Import FatSecret
+
+The preferred path uses the official [`fatsecret`](https://pypi.org/project/fatsecret/) Python client (`Fatsecret` class) and the Platform API.
+
+### 1. Credentials
+
+Copy the example file and fill in your FatSecret API consumer key/secret:
+
+```bash
+cp data/fatsecret_credentials.example.json data/fatsecret_credentials.json
+```
+
+`data/fatsecret_credentials.json` is gitignored. You can also set:
+
+- `FATSECRET_CONSUMER_KEY`
+- `FATSECRET_CONSUMER_SECRET`
+- `FATSECRET_SESSION_TOKEN` / `FATSECRET_SESSION_SECRET`
+
+### 2. Authorize once (OAuth PIN)
+
+This is a two-step flow. The PIN is only valid for the request token created in step 1.
+
+```bash
+# Step 1: print authorize URL and save a pending request token
+uv run import-fatsecret --authorize
+
+# Step 2: open that URL, authorize, then exchange the PIN from that page
+uv run import-fatsecret --authorize --pin 1234567
+```
+
+After success, `session_token` is saved to `data/fatsecret_credentials.json`. Later imports reuse that token — do not reuse an old PIN, and do not pass `--pin` in the same command that first prints the URL.
+
+### 3. Import diary via API
+
+```bash
+uv run import-fatsecret
+uv run import-fatsecret --start 2024-01-01 --end 2026-08-09
+uv run import-fatsecret --start 2024-01-01 --replace
+```
+
+Without `--start`, the last 30 days are imported.
+
+### CSV fallback
+
+You can still import an exported diary CSV:
+
+```bash
+uv run import-fatsecret ~/Downloads/fatsecret.csv
+uv run import-fatsecret ~/Downloads/fatsecret.csv --replace
+```
+
+Rows land in the dedicated `fatsecret_food_entries` table (`models/fatsecret.sql`), one row per diary food entry. The importer stores the full `food_entries.get.v2` nutrient set (macros, fat fractions, fiber/sugar, sodium/cholesterol/potassium, vitamins A/C, calcium, iron). Nutrition charts currently plot the main macros/calories from this table as the `fatsecret` source. Apple Health FatSecret rows are ignored when the native table has data, to avoid double counting.
+
+Only the **food diary** is imported (not weight or exercise diaries). Use `--start` / `--end` to choose the date range (default: last 30 days).
+
+Re-imports skip duplicate rows. Use `--replace` to wipe `fatsecret_food_entries` first.
+
 ## Seed manual metrics
 
 Neck, waist, hip, thigh, arm, belly, and weight can be loaded from a public Google Sheet into the `manual_metrics` table. The script also calculates US Army body fat for dates with neck, waist, and hip.

@@ -111,9 +111,20 @@ CALORIES_CONSUMED_METRIC = NUTRITION_METRIC_BY_TYPE[
 ]
 
 POLAR_SOURCE = "Polar Flow"
-GARMIN_SOURCE = "Garmin Connect"
-FATSECRET_SOURCE = "FatSecret"
+# Apple Health currently exports Garmin Connect as sourceName "Connect".
+GARMIN_SOURCE = "Connect"
+GARMIN_SOURCE_ALIASES = (GARMIN_SOURCE, "Garmin Connect")
+GARMIN_SOURCE_LABEL = "Garmin Connect"
+# Matches Apple Health sourceName for FatSecret meal sync.
+FATSECRET_SOURCE = "fatsecret"
+
+# Local OAuth credentials for the FatSecret Platform API (gitignored under data/).
+# Create via: uv run import-fatsecret --authorize
+FATSECRET_CREDENTIALS_FILENAME = "fatsecret_credentials.json"
 PREFERRED_ACTIVITY_SOURCES = (POLAR_SOURCE, GARMIN_SOURCE)
+
+# When Polar and Garmin log the same workout, drop the Garmin copy if starts are this close.
+WORKOUT_DEDUP_WINDOW_MINUTES = 30
 
 ACTIVITY_STEP_METRIC = HealthMetric(
     "HKQuantityTypeIdentifierStepCount",
@@ -126,6 +137,8 @@ ACTIVE_ENERGY_METRIC = HealthMetric(
     "Calories spent",
     aggregation="sum",
 )
+
+BASAL_ENERGY_RECORD_TYPE = "HKQuantityTypeIdentifierBasalEnergyBurned"
 
 WORKOUT_MEASURE_COUNT = "count"
 WORKOUT_MEASURE_DURATION = "duration"

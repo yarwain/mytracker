@@ -6,17 +6,43 @@ from contextlib import contextmanager
 from typing import Iterator
 
 import altair as alt
+import pandas as pd
 import streamlit as st
 
 
 @contextmanager
-def chart_panel(title: str, *, subtitle: str | None = None) -> Iterator[None]:
-    """Render a bordered chart card with a compact header."""
+def chart_panel(
+    title: str,
+    *,
+    subtitle: str | None = None,
+    key: str | None = None,
+) -> Iterator[bool]:
+    """Render a bordered chart card with a clickable Hide/Show control.
+
+    Yields True when the plot body should render, False when hidden.
+    """
+    state_key = f"chart_panel_visible_{key or title}"
+    if state_key not in st.session_state:
+        st.session_state[state_key] = True
+    visible = bool(st.session_state[state_key])
+
     with st.container(border=True):
-        st.markdown(f"**{title}**")
+        header, toggle = st.columns([6, 1])
+        with header:
+            st.markdown(f"**{title}**")
+        with toggle:
+            label = "Hide" if visible else "Show"
+            if st.button(label, key=f"{state_key}_toggle", use_container_width=True):
+                st.session_state[state_key] = not visible
+                st.rerun()
+
+        if not visible:
+            yield False
+            return
+
         if subtitle:
             st.caption(subtitle)
-        yield
+        yield True
 
 
 def render_chart(chart: alt.Chart) -> None:

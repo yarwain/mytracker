@@ -85,7 +85,7 @@ def test_nutrition_repository_weekly_macro_average(tmp_path) -> None:
         _insert_meal(
             conn,
             start_date=datetime(2024, 6, 3, 12, 0),
-            source_name="FatSecret",
+            source_name="fatsecret",
             carbohydrates=200.0,
             protein=100.0,
             total_fat=50.0,
@@ -94,7 +94,7 @@ def test_nutrition_repository_weekly_macro_average(tmp_path) -> None:
         _insert_meal(
             conn,
             start_date=datetime(2024, 6, 4, 12, 0),
-            source_name="FatSecret",
+            source_name="fatsecret",
             carbohydrates=10.0,
             protein=5.0,
             total_fat=2.0,
@@ -116,7 +116,7 @@ def test_nutrition_repository_weekly_macro_average(tmp_path) -> None:
     )
 
     weekly = repository.load_weekly_metric(carbs_metric)
-    fatsecret_only = repository.load_weekly_metric(carbs_metric, sources=["FatSecret"])
+    fatsecret_only = repository.load_weekly_metric(carbs_metric, sources=["fatsecret"])
 
     assert len(weekly) == 1
     assert weekly.iloc[0]["date"] == datetime(2024, 6, 3).date()
@@ -127,7 +127,7 @@ def test_nutrition_repository_weekly_macro_average(tmp_path) -> None:
     assert fatsecret_only.iloc[0]["value"] == pytest.approx(200.0)
     assert fatsecret_only.iloc[0]["day_count"] == 1
 
-    assert repository.list_sources() == ["FatSecret", "Lifesum"]
+    assert repository.list_sources() == ["Lifesum", "fatsecret"]
 
 
 def test_weekly_average_calories_excludes_low_intake_days(tmp_path) -> None:
@@ -138,7 +138,7 @@ def test_weekly_average_calories_excludes_low_intake_days(tmp_path) -> None:
         _insert_meal(
             conn,
             start_date=datetime(2024, 6, 3, 12, 0),
-            source_name="FatSecret",
+            source_name="fatsecret",
             carbohydrates=200.0,
             protein=100.0,
             total_fat=50.0,
@@ -147,7 +147,7 @@ def test_weekly_average_calories_excludes_low_intake_days(tmp_path) -> None:
         _insert_meal(
             conn,
             start_date=datetime(2024, 6, 4, 12, 0),
-            source_name="FatSecret",
+            source_name="fatsecret",
             carbohydrates=10.0,
             protein=5.0,
             total_fat=2.0,
@@ -156,7 +156,7 @@ def test_weekly_average_calories_excludes_low_intake_days(tmp_path) -> None:
         _insert_meal(
             conn,
             start_date=datetime(2024, 6, 5, 12, 0),
-            source_name="FatSecret",
+            source_name="fatsecret",
             carbohydrates=150.0,
             protein=80.0,
             total_fat=40.0,
@@ -186,7 +186,7 @@ def test_macro_calorie_breakdown_filters_and_computes_kcal(tmp_path) -> None:
         _insert_meal(
             conn,
             start_date=datetime(2024, 6, 3, 12, 0),
-            source_name="FatSecret",
+            source_name="fatsecret",
             carbohydrates=100.0,
             protein=50.0,
             total_fat=20.0,
@@ -195,7 +195,7 @@ def test_macro_calorie_breakdown_filters_and_computes_kcal(tmp_path) -> None:
         _insert_meal(
             conn,
             start_date=datetime(2024, 6, 4, 12, 0),
-            source_name="FatSecret",
+            source_name="fatsecret",
             carbohydrates=10.0,
             protein=5.0,
             total_fat=2.0,
@@ -224,7 +224,7 @@ def test_weekly_average_uses_only_logged_meal_days(tmp_path) -> None:
             _insert_meal(
                 conn,
                 start_date=datetime(2024, 6, 3 + day, 12, 0),
-                source_name="FatSecret",
+                source_name="fatsecret",
                 carbohydrates=100.0 + day,
                 protein=50.0,
                 total_fat=20.0,
@@ -254,7 +254,7 @@ def test_monthly_average_uses_only_logged_meal_days(tmp_path) -> None:
             _insert_meal(
                 conn,
                 start_date=datetime(2024, 6, day, 12, 0),
-                source_name="FatSecret",
+                source_name="fatsecret",
                 carbohydrates=100.0 + day,
                 protein=50.0,
                 total_fat=20.0,

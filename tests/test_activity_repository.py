@@ -4,6 +4,7 @@ from app.charts.aggregation import aggregate_weekly_average, resample_workout_br
 from app.config import (
     ACTIVITY_STEP_METRIC,
     ACTIVE_ENERGY_METRIC,
+    BASAL_ENERGY_RECORD_TYPE,
     GARMIN_SOURCE,
     POLAR_SOURCE,
 )
@@ -18,6 +19,7 @@ def _insert_energy(
     start_date: datetime,
     source_name: str,
     value: float,
+    record_type: str = ACTIVE_ENERGY_METRIC.record_type,
 ) -> None:
     conn.execute(
         """
@@ -27,13 +29,29 @@ def _insert_energy(
         """,
         [
             1,
-            ACTIVE_ENERGY_METRIC.record_type,
+            record_type,
             source_name,
             start_date,
             start_date,
             value,
             "kcal",
         ],
+    )
+
+
+def _insert_basal(
+    conn,
+    *,
+    start_date: datetime,
+    source_name: str,
+    value: float,
+) -> None:
+    _insert_energy(
+        conn,
+        start_date=start_date,
+        source_name=source_name,
+        value=value,
+        record_type=BASAL_ENERGY_RECORD_TYPE,
     )
 
 
@@ -137,6 +155,75 @@ def test_activity_repository_loads_polar_steps_and_workouts(tmp_path) -> None:
         & (weekly_workouts["date"] == datetime(2025, 4, 7).date())
     ]
     assert running_week.iloc[0]["workout_count"] == 1.0
+
+
+def test_activity_repository_merges_garmin_workouts_after_polar(tmp_path) -> None:
+    db_path = tmp_path / "health.duckdb"
+    database = Database(db_path)
+    with database.writable_connection() as conn:
+        init_schema(conn)
+        _insert_workout(
+            conn,
+            start_date=datetime(2025, 4, 7, 18, 0),
+            source_name=POLAR_SOURCE,
+            duration=30.0,
+        )
+        _insert_workout(
+            conn,
+            start_date=datetime(2025, 4, 7, 19, 0),
+            source_name=GARMIN_SOURCE,
+            duration=40.0,
+            activity_type="HKWorkoutActivityTypeCycling",
+        )
+        _insert_workout(
+            conn,
+            start_date=datetime(2025, 5, 1, 8, 0),
+            source_name=GARMIN_SOURCE,
+            duration=50.0,
+        )
+
+    workouts = ActivityRepository(database).load_workout_breakdown()
+    assert set(workouts["date"]) == {datetime(2025, 4, 7).date(), datetime(2025, 5, 1).date()}
+    day = workouts[workouts["date"] == datetime(2025, 4, 7).date()]
+    assert set(day["activity"]) == {"Running", "Cycling"}
+    assert set(day["source_name"]) == {POLAR_SOURCE, GARMIN_SOURCE}
+    garmin_day = workouts[workouts["date"] == datetime(2025, 5, 1).date()]
+    assert garmin_day.iloc[0]["source_name"] == GARMIN_SOURCE
+    assert garmin_day.iloc[0]["total_duration"] == 50.0
+
+
+def test_activity_repository_prefers_polar_for_near_duplicate_workouts(tmp_path) -> None:
+    db_path = tmp_path / "health.duckdb"
+    database = Database(db_path)
+    with database.writable_connection() as conn:
+        init_schema(conn)
+        _insert_workout(
+            conn,
+            start_date=datetime(2025, 4, 7, 8, 0),
+            source_name=POLAR_SOURCE,
+            duration=45.0,
+        )
+        _insert_workout(
+            conn,
+            start_date=datetime(2025, 4, 7, 8, 5),
+            source_name=GARMIN_SOURCE,
+            duration=44.0,
+        )
+        _insert_workout(
+            conn,
+            start_date=datetime(2025, 4, 7, 18, 0),
+            source_name=GARMIN_SOURCE,
+            duration=30.0,
+        )
+
+    workouts = ActivityRepository(database).load_workout_breakdown()
+    day = workouts[workouts["date"] == datetime(2025, 4, 7).date()]
+    assert len(day) == 2
+    polar = day[day["source_name"] == POLAR_SOURCE].iloc[0]
+    garmin = day[day["source_name"] == GARMIN_SOURCE].iloc[0]
+    assert polar["total_duration"] == 45.0
+    assert garmin["total_duration"] == 30.0
+    assert day["workout_count"].sum() == 2
 
 
 def test_activity_repository_uses_available_source_when_no_conflict(tmp_path) -> None:
@@ -284,6 +371,56 @@ def test_activity_repository_loads_energy_with_polar_priority(tmp_path) -> None:
     assert energy.iloc[0]["value"] == 650.0
     assert energy.iloc[1]["source_name"] == GARMIN_SOURCE
     assert energy.iloc[1]["value"] == 600.0
+
+
+def test_activity_repository_sums_active_and_basal_energy(tmp_path) -> None:
+    db_path = tmp_path / "health.duckdb"
+    database = Database(db_path)
+    with database.writable_connection() as conn:
+        init_schema(conn)
+        _insert_energy(
+            conn,
+            start_date=datetime(2025, 4, 7, 12, 0),
+            source_name=POLAR_SOURCE,
+            value=650.0,
+        )
+        _insert_basal(
+            conn,
+            start_date=datetime(2025, 4, 7, 0, 0),
+            source_name=POLAR_SOURCE,
+            value=1300.0,
+        )
+
+    energy = ActivityRepository(database).load_daily_energy_burned()
+    assert len(energy) == 1
+    assert energy.iloc[0]["value"] == 1950.0
+    assert energy.iloc[0]["source_name"] == POLAR_SOURCE
+
+
+def test_activity_repository_accepts_garmin_connect_alias_and_basal_fallback(
+    tmp_path,
+) -> None:
+    db_path = tmp_path / "health.duckdb"
+    database = Database(db_path)
+    with database.writable_connection() as conn:
+        init_schema(conn)
+        _insert_energy(
+            conn,
+            start_date=datetime(2025, 4, 8, 12, 0),
+            source_name="Garmin Connect",
+            value=400.0,
+        )
+        _insert_basal(
+            conn,
+            start_date=datetime(2025, 4, 8, 0, 0),
+            source_name="iPhone",
+            value=1200.0,
+        )
+
+    energy = ActivityRepository(database).load_daily_energy_burned()
+    assert len(energy) == 1
+    assert energy.iloc[0]["source_name"] == GARMIN_SOURCE
+    assert energy.iloc[0]["value"] == 1600.0
 
 
 def test_format_workout_activity() -> None:
